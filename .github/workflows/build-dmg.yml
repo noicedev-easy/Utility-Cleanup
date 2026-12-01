@@ -1,0 +1,63 @@
+name: Build macOS DMG
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Universal Swift Binary (Apple Silicon + Intel)
+        run: swift build -c release --arch arm64 --arch x86_64
+
+      - name: Create .app Bundle
+        run: |
+          mkdir -p "Utility Cleanup.app/Contents/MacOS"
+          mkdir -p "Utility Cleanup.app/Contents/Resources"
+
+          # Automatically find the compiled binary inside Release/ and copy it
+          BIN_PATH=$(find .build/apple/Products/Release -maxdepth 1 -type f -perm +111 | head -n 1)
+          cp "$BIN_PATH" "Utility Cleanup.app/Contents/MacOS/UtilityCleanup"
+          chmod +x "Utility Cleanup.app/Contents/MacOS/UtilityCleanup"
+
+          cat << 'EOF' > "Utility Cleanup.app/Contents/Info.plist"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleName</key>
+              <string>Utility Cleanup</string>
+              <key>CFBundleDisplayName</key>
+              <string>Utility Cleanup</string>
+              <key>CFBundleIdentifier</key>
+              <string>com.noicedev.utilitycleanup</string>
+              <key>CFBundleVersion</key>
+              <string>1.0</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>CFBundleExecutable</key>
+              <string>UtilityCleanup</string>
+              <key>LSMinimumSystemVersion</key>
+              <string>13.0</string>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Package into .dmg
+        run: |
+          mkdir -p dmg_staging
+          cp -R "Utility Cleanup.app" dmg_staging/
+          ln -s /Applications dmg_staging/Applications
+          hdiutil create -volname "Utility Cleanup" -srcfolder dmg_staging -ov -format UDZO "Utility-Cleanup.dmg"
+
+      - name: Upload .dmg Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Utility-Cleanup-macOS
+          path: Utility-Cleanup.dmg
